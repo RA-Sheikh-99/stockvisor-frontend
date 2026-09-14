@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { TrendingUp, TrendingDown, Plus, X, RefreshCw, Search, Info } from 'lucide-react';
 import api from '../services/api';
 import AreaChartPortfolio from '../components/AreaChartPortfolio';
+import PortfolioInsights from '../components/PortfolioInsights';
 import PortfolioRadarChart from '../components/PortfolioRadarChart';
 import TutorialPopup from '../components/TutorialPopup';
 
@@ -39,6 +40,7 @@ export default function Portfolio() {
   const [activePortfolioTab, setActivePortfolioTab] = useState('holdings');
   const [historyActivities, setHistoryActivities] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [insightsVersion, setInsightsVersion] = useState(0);
 
   const [showSellModal, setShowSellModal] = useState(false);
   const [sellStock, setSellStock] = useState({ symbol: '', quantity: '' });
@@ -162,6 +164,7 @@ export default function Portfolio() {
         return tA - tB;
       });
       setHoldings(sorted);
+      setInsightsVersion((v) => v + 1);
     } catch (err) {
       console.error('Failed to fetch holdings:', err);
       setError('Failed to load portfolio. Please try again.');
@@ -232,6 +235,7 @@ export default function Portfolio() {
     try {
       await api.delete(`/portfolio/${id}`);
       setHoldings(holdings.filter(h => h.id !== id));
+      setInsightsVersion((v) => v + 1);
     } catch (err) {
       console.error('Failed to remove holding:', err);
     }
@@ -268,6 +272,7 @@ export default function Portfolio() {
       });
       resetModal();
       setAddSuccess(`Holding ${actionLabel} successfully`);
+      setInsightsVersion((v) => v + 1);
       fetchHistory();
     } catch (err) {
       const msg = err.response?.data?.detail || 'Failed to add stock.';
@@ -313,6 +318,7 @@ export default function Portfolio() {
 
       resetSellModal();
       setAddSuccess(`Holding ${actionLabel} successfully`);
+      setInsightsVersion((v) => v + 1);
       fetchHistory();
     } catch (err) {
       const msg = err.response?.data?.detail || 'Failed to sell stock.';
@@ -413,6 +419,11 @@ export default function Portfolio() {
               </div>
             </div>
           </div>
+
+          <PortfolioInsights
+            refreshSignal={insightsVersion}
+            onOpenTutorial={() => openTutorial('portfolioInsights')}
+          />
 
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-[#2ebd85] overflow-hidden transition-colors duration-300">
         <div className="px-6 py-4 border-b border-slate-200 dark:border-gray-700 bg-slate-50 dark:bg-gray-700 flex items-center justify-between">

@@ -34,6 +34,7 @@ External services used by the backend:
 - yFinance for market status, quotes, stock search support, portfolio enrichment, news source data, and heatmap data
 - Finnhub for market news and analyst recommendation trends
 - Hugging Face Inference API for AI sentiment and alert summarization
+- Hugging Face chat router (OpenAI-compatible) for the portfolio AI summary, currently `meta-llama/Llama-3.1-8B-Instruct:novita` using `HF_TOKEN` (see `LLM_BASE_URL` / `LLM_MODEL` in `app/core/config.py`)
 
 ---
 
@@ -116,6 +117,8 @@ External services used by the backend:
   - SQLAlchemy models
 - `app/schemas`
   - Pydantic request/response models
+- `app/services`
+  - pure business-logic helpers with no route or network code (currently the portfolio insights and narrative services)
 - `tests`
   - backend correctness, CRUD flow, and load-test files
 
@@ -326,6 +329,7 @@ Authentication is hybrid:
 ### User-facing features
 
 - portfolio summary cards
+- portfolio insights card (risk, drivers, AI summary)
 - add stock modal
 - sell stock modal
 - holdings table
@@ -338,6 +342,8 @@ Authentication is hybrid:
 
 - fetches holdings from `GET /portfolio/`
 - fetches history from `GET /portfolio/history`
+- insights card fetches `GET /portfolio/insights`, refetched via `insightsVersion` on every holdings change
+- AI summary fetched on demand from `GET /portfolio/insights/narrative`
 - add stock:
   - symbol search through `/stocks/search`
   - submit through `POST /portfolio/`
@@ -368,6 +374,12 @@ Authentication is hybrid:
   - `/portfolio/`
     - lists all holdings
     - enriches each holding with live yFinance quote data
+  - `/portfolio/insights`
+    - returns rule-based risk/concentration + performance attribution computed from enriched holdings (no LLM, no extra network calls)
+  - `/portfolio/insights/narrative`
+    - returns an LLM-generated plain-language summary of the insights payload via the Hugging Face chat router
+    - empty portfolios get a canned message with no LLM call
+    - LLM failures map to `502`
   - `/portfolio/history`
     - returns immutable buy/sell activity
     - can seed history from preexisting holdings
@@ -382,6 +394,32 @@ Authentication is hybrid:
     - logs a sell activity
   - `DELETE /portfolio/{holding_id}`
     - removes a holding owned by current user
+
+### Portfolio insights math
+
+- `app/services/portfolio_insights.py`
+  - pure function `compute_portfolio_insights()` over enriched-holding dicts (accepts camelCase or snake_case keys)
+  - weights each holding by current value, then:
+    - concentration: max position weight (warn ≥ 25%, high ≥ 35%), HHI (sum of squared fractional weights), diversification score `(1 − HHI) × 100` with bands 0–39 Concentrated / 40–69 Moderate / 70–100 Diversified, effective N (`1 / HHI`)
+    - sectors: grouped by `sector` (blank → `Other`), tilt flagged at warn ≥ 40% / high ≥ 50%
+    - attribution: per-holding P&L and P&L%, top-3 drivers with contribution share of `|total P&L|`, winners/losers by $ and by % (positions under $50 invested excluded from %-rankings so dust doesn't dominate), daily P&L total
+  - empty portfolios return `empty: true` with zeroed metrics
+
+### Portfolio AI summary
+
+- `app/services/portfolio_narrative.py`
+  - `generate_portfolio_narrative()` sends only the precomputed insights numbers to the LLM (model from `LLM_MODEL`, key from `HF_TOKEN`)
+  - system prompt scopes the model as a beginner tutor: three Markdown sections (diversification meaning, return drivers, watch list), every key figure in `**bold**`, biggest loser by $ and % always quoted, no buy/sell recommendations, ends with "Not financial advice"
+
+### Portfolio insights card
+
+- `src/components/PortfolioInsights.jsx`
+  - rendered full-width in `Portfolio.jsx` between the summary grid and the holdings table
+  - fetches `GET /portfolio/insights` on mount and whenever holdings change (`refreshSignal` / `insightsVersion` counter bumped on add/sell/remove/refresh)
+  - shows diversification score tile with band label and range legend, largest-position and top-sector tiles with Balanced/Concentrated/High-risk badges, top drivers list, watch list (biggest losers + concentration warning)
+  - info button beside the heading opens the `portfolioInsights` tutorial popup
+  - on-demand "AI summary" block calls `GET /portfolio/insights/narrative` (Generate → skeleton → styled Markdown with colored figures: rose for losses, emerald for gains, sky for neutral highlights; Retry/Regenerate affordances); summary resets on holdings change so it never goes stale silently
+  - loading skeleton, empty-portfolio, and error+retry states match existing card styling with full dark-mode support
 
 ### Data models
 
@@ -589,7 +627,7 @@ These are refreshed after post deletions and maintained on post creation.
 - `app/routes/insights.py`
   - gets recent sector-related news via yFinance
   - sends combined summaries to Hugging Face financial sentiment model
-  - generates AI alerts by summarizing randomly sampled Apple news items
+  - generates AI alerts by summarizing Finnhub business-category news with a vague-summary fallback and per-call shuffling
 
 ### Important implementation detail
 
@@ -621,6 +659,7 @@ The AI classification/summarization layer is backend-driven, but sentiment label
   - merges default tutorials with page-specific tutorials
   - can show/hide video preview
   - locks body scroll while open
+  - `DEFAULT_TUTORIALS` keys include `analystChart`, `stockHeatmap`, `stocksTable`, `areaChartPortfolio`, `portfolioRadarChart`, `holdings`, `portfolioInsights`
 - multiple pages/components pass tutorial keys:
   - Home
   - Portfolio
@@ -681,6 +720,8 @@ This page is informational only and does not depend on backend data.
 ### Portfolio
 
 - `GET /portfolio/`
+- `GET /portfolio/insights`
+- `GET /portfolio/insights/narrative`
 - `GET /portfolio/history`
 - `POST /portfolio/`
 - `POST /portfolio/sell`
@@ -786,6 +827,7 @@ Key files:
 - `src/services/api.test.js`
 - `src/components/routeGuards.test.jsx`
 - `src/test/smoke/*.test.jsx`
+  - including `portfolioInsights.smoke.test.jsx` (insights endpoint wiring, empty state, tutorial button, AI summary generate/failure paths, Markdown figure highlighting)
 
 ### Backend tests
 
@@ -816,6 +858,12 @@ Key files:
 6. User adds a symbol.
 7. Backend creates or merges holding and logs a buy activity.
 8. Frontend recalculates totals and updates charts/tables.
+
+### Review portfolio insights
+
+1. `PortfolioInsights` card loads `GET /portfolio/insights` and renders diversification score, concentration flags, drivers, and watch list.
+2. User optionally presses Generate summary, which calls `GET /portfolio/insights/narrative` for a beginner-friendly LLM explanation of those same numbers.
+3. Any add/sell/remove bumps `insightsVersion`, refetching insights and clearing the narrative so it never goes stale.
 
 ### Save a news article
 
@@ -890,14 +938,17 @@ If you want to understand the app quickly, read it in this order:
 4. Backend entry and security:
    - `app/main.py`
    - `app/core/security.py`
+   - `app/core/config.py` (includes `LLM_BASE_URL` / `LLM_MODEL` for the portfolio narrative)
    - `app/database.py`
 5. Feature routers:
    - `auth.py`
    - `stocks.py`
-   - `portfolio.py`
+   - `portfolio.py` (holdings CRUD plus `/insights` and `/insights/narrative`)
    - `discussions.py`
    - `admin.py`
-6. Data models:
+6. Services and data models:
+   - `app/services/portfolio_insights.py`
+   - `app/services/portfolio_narrative.py`
    - `user.py`
    - `portfolio.py`
    - `portfolio_activity.py`
@@ -915,5 +966,6 @@ StockVisor is organized as a feature-driven full-stack application:
 - React handles page composition, local UI state, charts, tutorials, and authenticated UX.
 - FastAPI acts as the integration layer between the UI, the database, Supabase Auth, and external finance/AI services.
 - SQLAlchemy models store the app's durable user data such as profiles, holdings, watchlists, saved articles, discussions, posts, and moderation reports.
+- A small services layer (`app/services/`) holds deterministic portfolio math plus the grounded LLM narrative, keeping routes thin and the logic unit-testable without network access.
 
 The app’s core value is that it unifies market monitoring, portfolio management, AI interpretation, news tracking, and community discussion into one workflow instead of splitting those tasks across separate tools.

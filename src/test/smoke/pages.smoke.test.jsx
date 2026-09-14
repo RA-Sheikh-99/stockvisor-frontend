@@ -77,6 +77,7 @@ vi.mock('../../services/api', () => ({
       if (url === '/stocks/news/saved') return { data: [] };
       if (url === '/portfolio/') return { data: [] };
       if (url === '/portfolio/history') return { data: [] };
+      if (url === '/portfolio/insights') return { data: { empty: true } };
       if (url === '/admin/users') return { data: [] };
       if (url === '/admin/reports') return { data: [] };
       if (url === '/discussions/threads') {

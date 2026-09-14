@@ -84,6 +84,21 @@ export const DEFAULT_TUTORIALS = {
     ],
     tip: 'Holdings are ordered by when they were added to your portfolio, so your oldest positions appear first.',
   },
+  portfolioInsights: {
+    badge: 'Portfolio guide',
+    title: 'Portfolio Insights',
+    summary:
+      'Portfolio Insights reads your current holdings and turns them into plain-language risk and performance takeaways, so you can see concentration risk and what is driving your returns without doing the math yourself.',
+    steps: [
+      'Check the Diversification score first: 0–39 means Concentrated (a few positions dominate), 40–69 means Moderate, and 70–100 means Diversified. A single holding always scores 0, while two equal positions score 50.',
+      'Read the Largest position tile to see what share of your portfolio a single stock represents. Anything above 25% is flagged as concentrated, above 35% as high risk.',
+      'Use the Top sector tile to spot sector tilts. If one sector is above 40% of your exposure, your portfolio will move with that sector.',
+      'Scan Top drivers of returns to see which holdings contribute most to your overall profit or loss.',
+      'Use the Watch list to review your biggest losers and any concentration warnings before deciding to trim, add, or rebalance.',
+      'Press Generate summary for a plain-language AI take on the numbers above. It only uses the figures shown in this card and never invents data.',
+    ],
+    tip: 'Insights are computed from live prices each time they load. If a warning appears after a rally, one winner may simply have outgrown the rest — consider rebalancing rather than selling everything.',
+  },
 };
 
 
