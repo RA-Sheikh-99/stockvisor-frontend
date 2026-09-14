@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Info, RefreshCw, ShieldCheck, Sparkles, Trophy } from 'lucide-react';
+import { AlertTriangle, Info, RefreshCw, ShieldCheck, Trophy } from 'lucide-react';
 import api from '../services/api';
 
 const LEVEL_STYLES = {
@@ -25,85 +25,19 @@ function fmtMoney(value) {
   return `${sign}$${Math.abs(num).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-const NARRATIVE_NUMBER_RE = /([+-]?\$[+-]?[\d,]+(?:\.\d+)?|[+-]?[\d,]+(?:\.\d+)?%|\b\d+(?:\.\d+)?\s+out of 100\b|\b\d+\/100\b)/g;
-
-function NarrativeNumber({ value }) {
-  const color = value.includes('-')
-    ? 'text-rose-600 dark:text-rose-300'
-    : value.includes('+')
-      ? 'text-[#1f8f66] dark:text-[#4cc99b]'
-      : 'text-sky-700 dark:text-sky-300';
-  return <span className={`font-semibold tabular-nums ${color}`}>{value}</span>;
-}
-
-function NarrativeText({ text }) {
-  const chunks = String(text).split(/(\*\*[^*]+\*\*)/g);
-  return (
-    <>
-      {chunks.map((chunk, ci) => {
-        const bold = chunk.length > 4 && chunk.startsWith('**') && chunk.endsWith('**');
-        const inner = bold ? chunk.slice(2, -2) : chunk;
-        const parts = inner.split(NARRATIVE_NUMBER_RE);
-        return (
-          <span key={ci} className={bold ? 'font-semibold text-slate-900 dark:text-white' : undefined}>
-            {parts.map((part, pi) =>
-              pi % 2 === 1 ? <NarrativeNumber key={pi} value={part} /> : part
-            )}
-          </span>
-        );
-      })}
-    </>
-  );
-}
-
-const NARRATIVE_SECTION_TITLES = [
-  'what your diversification score means',
-  'what is driving your returns',
-  'what to keep an eye on',
-];
-
-function NarrativeBlock({ line }) {
-  const trimmed = line.trim();
-  const denumbered = trimmed.replace(/^#{1,4}\s*/, '').replace(/^\d+[.)]\s+/, '');
-  const titleIndex = NARRATIVE_SECTION_TITLES.indexOf(denumbered.toLowerCase());
-  if (titleIndex !== -1) {
-    const number = titleIndex + 1;
-    return (
-      <h4 className="flex items-center gap-2 text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#2ebd85]/15 text-[11px] font-bold text-[#1f8f66] dark:text-[#4cc99b]">
-          {number}
-        </span>
-        <NarrativeText text={denumbered} />
-      </h4>
-    );
-  }
-  if (/^not financial advice\.?$/i.test(trimmed)) {
-    return (
-      <p className="border-t border-slate-200 dark:border-gray-700 pt-2 text-xs italic text-slate-400 dark:text-gray-500">
-        Not financial advice.
-      </p>
-    );
-  }
-  return (
-    <p>
-      <NarrativeText text={trimmed} />
-    </p>
-  );
-}
-
 function RiskTile({ label, value, sub, level }) {
   return (
-    <div className="rounded-lg bg-slate-50 dark:bg-gray-700/50 border border-slate-200 dark:border-gray-700 px-4 py-3">
-      <p className="text-xs text-slate-500 dark:text-gray-400 mb-1">{label}</p>
+    <div className="rounded-xl bg-gradient-to-b from-slate-50 to-slate-100/60 dark:from-gray-700/60 dark:to-gray-700/20 border border-slate-200 dark:border-gray-700 px-4 py-3.5 shadow-sm">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1">{label}</p>
       <div className="flex items-center gap-2 flex-wrap">
-        <p className="text-lg font-bold text-slate-900 dark:text-white">{value}</p>
+        <p className="text-xl font-medium tabular-nums tracking-tight text-slate-900 dark:text-white">{value}</p>
         {level && (
-          <span className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${LEVEL_STYLES[level]}`}>
+          <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-bold ${LEVEL_STYLES[level]}`}>
             {LEVEL_LABEL[level]}
           </span>
         )}
       </div>
-      {sub && <p className="text-xs text-slate-500 dark:text-gray-400 mt-1">{sub}</p>}
+      {sub && <p className="text-[11px] leading-5 text-slate-500 dark:text-gray-400 mt-1">{sub}</p>}
     </div>
   );
 }
@@ -112,9 +46,6 @@ export default function PortfolioInsights({ refreshSignal = 0, onOpenTutorial })
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [narrative, setNarrative] = useState(null);
-  const [narrativeLoading, setNarrativeLoading] = useState(false);
-  const [narrativeError, setNarrativeError] = useState(null);
 
   const fetchInsights = useCallback(async () => {
     setLoading(true);
@@ -133,32 +64,14 @@ export default function PortfolioInsights({ refreshSignal = 0, onOpenTutorial })
     fetchInsights();
   }, [fetchInsights, refreshSignal]);
 
-  useEffect(() => {
-    setNarrative(null);
-    setNarrativeError(null);
-  }, [refreshSignal]);
-
-  const fetchNarrative = useCallback(async () => {
-    setNarrativeLoading(true);
-    setNarrativeError(null);
-    try {
-      const { data: payload } = await api.get('/portfolio/insights/narrative');
-      setNarrative(payload.narrative);
-    } catch {
-      setNarrativeError('Could not generate the AI summary. Please try again.');
-    } finally {
-      setNarrativeLoading(false);
-    }
-  }, []);
-
   return (
     <section
       aria-label="Portfolio insights"
-      className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-[#2ebd85] p-5"
+      className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-[#2ebd85] p-4 h-full flex flex-col"
     >
       <div className="flex items-center justify-between mb-1">
         <div>
-          <h3 className="flex items-center gap-1.5 text-lg font-bold text-slate-900 dark:text-white">
+          <h3 className="flex items-center gap-1.5 text-xl font-bold tracking-tight text-slate-900 dark:text-white">
             Portfolio Insights
             {onOpenTutorial && (
               <button
@@ -215,7 +128,7 @@ export default function PortfolioInsights({ refreshSignal = 0, onOpenTutorial })
       )}
 
       {data && !data.empty && (
-        <div className="mt-3 space-y-4">
+        <div className="mt-2 space-y-3 flex-1 flex flex-col justify-evenly">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
             <RiskTile
               label="Diversification score"
@@ -243,42 +156,42 @@ export default function PortfolioInsights({ refreshSignal = 0, onOpenTutorial })
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <p className="text-sm font-semibold text-slate-700 dark:text-gray-200 mb-2 flex items-center gap-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-2 flex items-center gap-1.5">
                 <Trophy className="w-4 h-4 text-[#2ebd85]" /> Top drivers of returns
               </p>
-              <ul className="space-y-1.5">
+              <ul className="space-y-2">
                 {data.drivers.map((d) => (
                   <li
                     key={d.symbol}
-                    className="flex items-center justify-between rounded-lg bg-slate-50 dark:bg-gray-700/50 border border-slate-200 dark:border-gray-700 px-3 py-2"
+                    className="flex items-center gap-3 rounded-xl bg-slate-50 dark:bg-gray-700/50 border border-slate-200 dark:border-gray-700 px-3 py-2.5 transition-colors hover:border-[#2ebd85]/60"
                   >
-                    <span className="text-sm font-bold text-slate-900 dark:text-white">{d.symbol}</span>
-                    <span className="text-xs text-slate-500 dark:text-gray-400">
-                      <span className={`font-semibold ${d.pnl >= 0 ? 'text-[#2ebd85]' : 'text-rose-600'}`}>
+                    <span className="text-sm text-slate-900 dark:text-white">{d.symbol}</span>
+                    <span className="ml-auto text-right text-xs text-slate-500 dark:text-gray-400">
+                      <span className={`block text-sm font-medium tabular-nums ${d.pnl >= 0 ? 'text-[#2ebd85]' : 'text-rose-600'}`}>
                         {fmtMoney(d.pnl)}
                       </span>
-                      {` · ${d.contributionPct}% of P&L`}
+                      {`${d.contributionPct}% of P&L`}
                     </span>
                   </li>
                 ))}
               </ul>
             </div>
             <div>
-              <p className="text-sm font-semibold text-slate-700 dark:text-gray-200 mb-2 flex items-center gap-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-2 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#2ebd85]" /> Watch list
               </p>
-              <ul className="space-y-1.5 text-sm">
-                <li className="rounded-lg bg-slate-50 dark:bg-gray-700/50 border border-slate-200 dark:border-gray-700 px-3 py-2 flex items-center justify-between">
-                  <span className="text-slate-600 dark:text-gray-300">Biggest loser ($)</span>
-                  <span className="font-semibold text-slate-900 dark:text-white">
+              <ul className="space-y-2 text-sm">
+                <li className="rounded-xl bg-slate-50 dark:bg-gray-700/50 border border-slate-200 dark:border-gray-700 px-3 py-2.5 flex items-center gap-3">
+                  <span className="text-slate-600 dark:text-gray-300 text-xs">Biggest loser<span className="text-slate-400 dark:text-gray-500"> ($)</span></span>
+                  <span className="ml-auto tabular-nums text-slate-900 dark:text-white">
                     {data.topLoserByValue?.symbol} · <span className="text-rose-600">{fmtMoney(data.topLoserByValue?.pnl)}</span>
                   </span>
                 </li>
-                <li className="rounded-lg bg-slate-50 dark:bg-gray-700/50 border border-slate-200 dark:border-gray-700 px-3 py-2 flex items-center justify-between">
-                  <span className="text-slate-600 dark:text-gray-300">Biggest loser (%)</span>
-                  <span className="font-semibold text-slate-900 dark:text-white">
+                <li className="rounded-xl bg-slate-50 dark:bg-gray-700/50 border border-slate-200 dark:border-gray-700 px-3 py-2.5 flex items-center gap-3">
+                  <span className="text-slate-600 dark:text-gray-300 text-xs">Biggest loser<span className="text-slate-400 dark:text-gray-500"> (%)</span></span>
+                  <span className="ml-auto tabular-nums text-slate-900 dark:text-white">
                     {data.topLoserByPct?.symbol} · <span className="text-rose-600">{data.topLoserByPct?.pnlPct}%</span>
                   </span>
                 </li>
@@ -298,55 +211,6 @@ export default function PortfolioInsights({ refreshSignal = 0, onOpenTutorial })
                 )}
               </ul>
             </div>
-          </div>
-
-          <div className="rounded-lg border border-[#2ebd85]/40 bg-[#f6fcf9] dark:bg-[#0f2d21]/40 px-4 py-3">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <p className="text-sm font-semibold text-slate-700 dark:text-gray-200 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-[#2ebd85]" /> AI summary
-              </p>
-              {!narrative && !narrativeLoading && (
-                <button
-                  type="button"
-                  onClick={fetchNarrative}
-                  className="px-3 py-1.5 rounded-lg bg-[#2ebd85] hover:bg-[#26a070] text-white text-xs font-semibold transition-colors"
-                >
-                  Generate summary
-                </button>
-              )}
-            </div>
-            {narrativeLoading && (
-              <div className="mt-2 space-y-1.5 animate-pulse" aria-label="Generating summary">
-                <div className="h-3 bg-slate-200 dark:bg-gray-600 rounded w-full" />
-                <div className="h-3 bg-slate-200 dark:bg-gray-600 rounded w-5/6" />
-                <div className="h-3 bg-slate-200 dark:bg-gray-600 rounded w-2/3" />
-              </div>
-            )}
-            {narrativeError && (
-              <div className="mt-2 flex items-center justify-between gap-3">
-                <p className="text-xs text-rose-600 dark:text-rose-300">{narrativeError}</p>
-                <button onClick={fetchNarrative} className="text-xs font-semibold text-[#2ebd85] hover:underline shrink-0">
-                  Retry
-                </button>
-              </div>
-            )}
-            {narrative && !narrativeLoading && (
-              <>
-                <div className="mt-2 space-y-2.5 text-[15px] leading-7 tracking-[-0.01em] text-slate-600 dark:text-gray-300">
-                  {narrative.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((line, i) => (
-                    <NarrativeBlock key={i} line={line} />
-                  ))}
-                </div>
-                <button onClick={fetchNarrative} className="mt-1 text-xs font-semibold text-[#2ebd85] hover:underline">
-                  Regenerate
-                </button>
-              </>
-            )}
-            {!narrative && !narrativeLoading && !narrativeError && (
-              <p className="mt-1 text-xs text-slate-500 dark:text-gray-400">
-                Get a plain-language take on the numbers above, generated on demand.
-              </p>
-            )}
           </div>
         </div>
       )}

@@ -118,7 +118,7 @@ External services used by the backend:
 - `app/schemas`
   - Pydantic request/response models
 - `app/services`
-  - pure business-logic helpers with no route or network code (currently the portfolio insights and narrative services)
+  - pure business-logic helpers with no route or network code: portfolio insights math, LLM narratives, recommender scoring, market-data access (cached)
 - `tests`
   - backend correctness, CRUD flow, and load-test files
 
@@ -329,7 +329,7 @@ Authentication is hybrid:
 ### User-facing features
 
 - portfolio summary cards
-- portfolio insights card (risk, drivers, AI summary)
+- side-by-side portfolio insights + recommendations cards, plus a foldable AI summary below them
 - add stock modal
 - sell stock modal
 - holdings table
@@ -343,7 +343,8 @@ Authentication is hybrid:
 - fetches holdings from `GET /portfolio/`
 - fetches history from `GET /portfolio/history`
 - insights card fetches `GET /portfolio/insights`, refetched via `insightsVersion` on every holdings change
-- AI summary fetched on demand from `GET /portfolio/insights/narrative`
+- AI summary (`InsightsNarrative`, open by default and foldable) fetched on demand from `GET /portfolio/insights/narrative`
+- recommendations card fetches `GET /portfolio/recommendations`, refetched via `insightsVersion`
 - add stock:
   - symbol search through `/stocks/search`
   - submit through `POST /portfolio/`
@@ -377,9 +378,15 @@ Authentication is hybrid:
   - `/portfolio/insights`
     - returns rule-based risk/concentration + performance attribution computed from enriched holdings (no LLM, no extra network calls)
   - `/portfolio/insights/narrative`
-    - returns an LLM-generated plain-language summary of the insights payload via the Hugging Face chat router
+    - returns an LLM-generated plain-language summary of the insights payload **plus the top recommendation picks**, via the Hugging Face chat router
+    - reuses the recommendations builder (`build_recommendations_response`, explanations skipped) so both endpoints read the same picks; lazy import avoids a circular dependency with `recommendations.py`
     - empty portfolios get a canned message with no LLM call
     - LLM failures map to `502`
+- `app/routes/recommendations.py`
+  - `/portfolio/recommendations`
+    - returns blended research suggestions: gap-fillers, concentration soother, momentum, discovery
+    - pipeline: universe (24h cached Nasdaq screener) → shortlist (top-30 mcap per gap bucket + general) → enrich (Finnhub analyst, max 40 symbols at 8-wide concurrency; sector sentiment for gap + top sectors) → score (gap 40 / analyst 25 / trend 15 / sentiment 10) → up to 7 fixed slots → single LLM call for per-pick explanations
+    - per-user response cache (1h, keyed on holdings hash — any trade busts it); LLM trouble degrades to `explanation: null` with HTTP 200
   - `/portfolio/history`
     - returns immutable buy/sell activity
     - can seed history from preexisting holdings
@@ -408,18 +415,30 @@ Authentication is hybrid:
 ### Portfolio AI summary
 
 - `app/services/portfolio_narrative.py`
-  - `generate_portfolio_narrative()` sends only the precomputed insights numbers to the LLM (model from `LLM_MODEL`, key from `HF_TOKEN`)
-  - system prompt scopes the model as a beginner tutor: three Markdown sections (diversification meaning, return drivers, watch list), every key figure in `**bold**`, biggest loser by $ and % always quoted, no buy/sell recommendations, ends with "Not financial advice"
+  - `generate_portfolio_narrative()` sends only the precomputed insights numbers plus the top recommendation picks to the LLM (model from `LLM_MODEL`, key from `HF_TOKEN`)
+  - system prompt scopes the model as a beginner tutor: four Markdown sections (diversification meaning, return drivers, watch list, what to research next), every key figure in `**bold**`, biggest loser by $ and % always quoted, no buy/sell recommendations, ends with "Not financial advice"
+
+### Recommendation system
+
+- `src/components/PortfolioRecommendations.jsx`
+  - rendered side-by-side with the insights card (insights left 3/5, recommendations right 2/5 on large screens, stacked on small screens)
+  - fetches `GET /portfolio/recommendations` on mount and on `insightsVersion` changes, never on a timer
+  - each pick shows symbol, price, score bar, slot label (To diversify ×3 / To balance / Momentum idea / Discovery ×2), reason chips, and an AI explanation with reason-copy fallback
+  - info button opens the `portfolioRecommendations` tutorial popup; skeleton, empty, and error+retry states match the insights card
 
 ### Portfolio insights card
 
 - `src/components/PortfolioInsights.jsx`
-  - rendered full-width in `Portfolio.jsx` between the summary grid and the holdings table
+  - rendered left (3/5 width) in the Portfolio page grid; deterministic content only (tiles, drivers, watch list) so its height stays stable
   - fetches `GET /portfolio/insights` on mount and whenever holdings change (`refreshSignal` / `insightsVersion` counter bumped on add/sell/remove/refresh)
   - shows diversification score tile with band label and range legend, largest-position and top-sector tiles with Balanced/Concentrated/High-risk badges, top drivers list, watch list (biggest losers + concentration warning)
   - info button beside the heading opens the `portfolioInsights` tutorial popup
-  - on-demand "AI summary" block calls `GET /portfolio/insights/narrative` (Generate → skeleton → styled Markdown with colored figures: rose for losses, emerald for gains, sky for neutral highlights; Retry/Regenerate affordances); summary resets on holdings change so it never goes stale silently
   - loading skeleton, empty-portfolio, and error+retry states match existing card styling with full dark-mode support
+- `src/components/InsightsNarrative.jsx`
+  - full-width foldable card below the insights/recommendations grid; isolates the variable-length LLM text so it can't push the columns around
+  - open by default, smooth grid-rows fold animation with rotating chevron; Generate → skeleton → styled Markdown with colored figures (rose losses, emerald gains, sky neutral); Retry/Regenerate affordances
+  - covers four sections (diversification, drivers, watch list, what-to-research-next from the recommendation picks); drops stray lone-number lines before headings
+  - summary resets (staying open) on holdings change; info button opens the `insightsNarrative` tutorial popup
 
 ### Data models
 
@@ -659,7 +678,7 @@ The AI classification/summarization layer is backend-driven, but sentiment label
   - merges default tutorials with page-specific tutorials
   - can show/hide video preview
   - locks body scroll while open
-  - `DEFAULT_TUTORIALS` keys include `analystChart`, `stockHeatmap`, `stocksTable`, `areaChartPortfolio`, `portfolioRadarChart`, `holdings`, `portfolioInsights`
+  - `DEFAULT_TUTORIALS` keys include `analystChart`, `stockHeatmap`, `stocksTable`, `areaChartPortfolio`, `portfolioRadarChart`, `holdings`, `portfolioInsights`, `portfolioRecommendations`, `insightsNarrative`
 - multiple pages/components pass tutorial keys:
   - Home
   - Portfolio
@@ -722,6 +741,7 @@ This page is informational only and does not depend on backend data.
 - `GET /portfolio/`
 - `GET /portfolio/insights`
 - `GET /portfolio/insights/narrative`
+- `GET /portfolio/recommendations`
 - `GET /portfolio/history`
 - `POST /portfolio/`
 - `POST /portfolio/sell`
@@ -827,7 +847,9 @@ Key files:
 - `src/services/api.test.js`
 - `src/components/routeGuards.test.jsx`
 - `src/test/smoke/*.test.jsx`
-  - including `portfolioInsights.smoke.test.jsx` (insights endpoint wiring, empty state, tutorial button, AI summary generate/failure paths, Markdown figure highlighting)
+  - including `portfolioInsights.smoke.test.jsx` (insights endpoint wiring, empty state, tutorial button, diversification bands)
+  - including `insightsNarrative.smoke.test.jsx` (on-demand generation, retry path, Markdown figure highlighting, bare-heading and lone-number handling, tutorial button)
+  - including `portfolioRecommendations.smoke.test.jsx` (slots, chips, explanations, null-explanation fallback, dismiss, empty state, tutorial button)
 
 ### Backend tests
 
@@ -842,6 +864,12 @@ Key files:
 
 - `tests/test_backend.py`
 - `tests/test_api_crud.py`
+- `tests/test_market_data.py` (analyst helper: latest-period pick, 1h cache, 404 path)
+- `tests/test_universe_recommender.py` (screener parsing/cleaning, sector normalization, cache + static fallback, gap detection)
+- `tests/test_recommender_scoring.py` (analyst scoring, shortlist, weighted scoring + penalties, slot filling + thin-pool degrade, contract shape)
+- `tests/test_recommendation_narrative.py` (single-call JSON merge, malformed/extra-key/client-failure fallbacks)
+- `tests/test_recommendations_route.py` (per-user cache hit, trade-triggered invalidation, hash semantics)
+- `tests/test_recommendation_eval.py` + `tests/fixtures/recommendation_narrative_golden.json` (offline grounding eval: no invented numbers/symbols)
 - `tests/locustfile.py`
 
 ---
@@ -862,8 +890,14 @@ Key files:
 ### Review portfolio insights
 
 1. `PortfolioInsights` card loads `GET /portfolio/insights` and renders diversification score, concentration flags, drivers, and watch list.
-2. User optionally presses Generate summary, which calls `GET /portfolio/insights/narrative` for a beginner-friendly LLM explanation of those same numbers.
+2. User optionally presses Generate summary in the `InsightsNarrative` card below, which calls `GET /portfolio/insights/narrative` for a beginner-friendly LLM explanation of those numbers plus the top recommendation picks.
 3. Any add/sell/remove bumps `insightsVersion`, refetching insights and clearing the narrative so it never goes stale.
+
+### Research recommendations
+
+1. The side-by-side Recommendations card loads `GET /portfolio/recommendations` (served from per-user cache when holdings are unchanged).
+2. Backend scores a market-wide shortlist against the portfolio's gaps and returns up to 7 slot-labelled picks with reason chips and AI explanations.
+3. User researches a pick via the Home page, dismisses uninteresting ones, or trades — any holdings change busts the cache and refreshes the card.
 
 ### Save a news article
 
@@ -944,11 +978,16 @@ If you want to understand the app quickly, read it in this order:
    - `auth.py`
    - `stocks.py`
    - `portfolio.py` (holdings CRUD plus `/insights` and `/insights/narrative`)
+   - `recommendations.py` (`/portfolio/recommendations`)
    - `discussions.py`
    - `admin.py`
 6. Services and data models:
    - `app/services/portfolio_insights.py`
    - `app/services/portfolio_narrative.py`
+   - `app/services/recommender.py` (gaps, scoring, slots)
+   - `app/services/universe.py` (Nasdaq screener, sector normalization, 24h cache, fallback)
+   - `app/services/market_data.py` (Finnhub analyst + sector sentiment, cached)
+   - `app/services/recommendation_narrative.py` (single-call pick explanations)
    - `user.py`
    - `portfolio.py`
    - `portfolio_activity.py`

@@ -4,7 +4,9 @@ import { useAuth } from '../context/AuthContext';
 import { TrendingUp, TrendingDown, Plus, X, RefreshCw, Search, Info } from 'lucide-react';
 import api from '../services/api';
 import AreaChartPortfolio from '../components/AreaChartPortfolio';
+import InsightsNarrative from '../components/InsightsNarrative';
 import PortfolioInsights from '../components/PortfolioInsights';
+import PortfolioRecommendations from '../components/PortfolioRecommendations';
 import PortfolioRadarChart from '../components/PortfolioRadarChart';
 import TutorialPopup from '../components/TutorialPopup';
 
@@ -420,9 +422,24 @@ export default function Portfolio() {
             </div>
           </div>
 
-          <PortfolioInsights
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-2 items-stretch">
+            <div className="lg:col-span-3 min-w-0">
+              <PortfolioInsights
+                refreshSignal={insightsVersion}
+                onOpenTutorial={() => openTutorial('portfolioInsights')}
+              />
+            </div>
+            <div className="lg:col-span-2 min-w-0">
+              <PortfolioRecommendations
+                refreshSignal={insightsVersion}
+                onOpenTutorial={() => openTutorial('portfolioRecommendations')}
+              />
+            </div>
+          </div>
+
+          <InsightsNarrative
             refreshSignal={insightsVersion}
-            onOpenTutorial={() => openTutorial('portfolioInsights')}
+            onOpenTutorial={() => openTutorial('insightsNarrative')}
           />
 
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-[#2ebd85] overflow-hidden transition-colors duration-300">

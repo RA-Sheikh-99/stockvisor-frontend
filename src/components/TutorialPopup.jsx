@@ -95,9 +95,33 @@ export const DEFAULT_TUTORIALS = {
       'Use the Top sector tile to spot sector tilts. If one sector is above 40% of your exposure, your portfolio will move with that sector.',
       'Scan Top drivers of returns to see which holdings contribute most to your overall profit or loss.',
       'Use the Watch list to review your biggest losers and any concentration warnings before deciding to trim, add, or rebalance.',
-      'Press Generate summary for a plain-language AI take on the numbers above. It only uses the figures shown in this card and never invents data.',
     ],
     tip: 'Insights are computed from live prices each time they load. If a warning appears after a rally, one winner may simply have outgrown the rest — consider rebalancing rather than selling everything.',
+  },
+  insightsNarrative: {
+    badge: 'Portfolio guide',
+    title: 'AI Summary',
+    summary:
+      'The AI summary turns the numbers in the Portfolio Insights card into a plain-language explanation written for beginners. It only uses the figures shown in the card and never invents data.',
+    steps: [
+      'Press Generate summary for a four-part take: what your diversification score means, what is driving your returns, what to keep an eye on, and what to research next from your recommendations.',
+      'Key figures are highlighted in color: red for losses, green for gains, and blue for neutral facts like scores and weights.',
+      'Fold the section closed with the header when you want it out of the way; reopen it any time. Use Regenerate for a fresh wording.',
+    ],
+    tip: 'The summary resets whenever your holdings change, so it never describes a portfolio you no longer hold.',
+  },
+  portfolioRecommendations: {
+    badge: 'Portfolio guide',
+    title: 'Recommendations',
+    summary:
+      'Recommendations suggests stocks worth researching based on the gaps in your portfolio and current market context such as analyst views and trending names. They are starting points for research, not instructions to buy.',
+    steps: [
+      'Read the slot label first: To diversify fills a sector you barely hold, To balance offsets a concentrated position, Momentum idea follows analyst and trend strength, and Discovery is the highest overall scorer.',
+      'Check the reason chips under each pick to see exactly why it was suggested, and expand your thinking from there.',
+      'Use the score bar to compare picks at a glance; look any symbol up with the search on the Home page when you want deeper research.',
+      'Dismiss picks you are not interested in with the X button; dismissed picks stay hidden on this device.',
+    ],
+    tip: 'No strong gaps means your portfolio is already balanced — treat the discovery picks as optional reading, not action items.',
   },
 };
 

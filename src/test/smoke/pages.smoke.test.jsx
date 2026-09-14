@@ -78,6 +78,9 @@ vi.mock('../../services/api', () => ({
       if (url === '/portfolio/') return { data: [] };
       if (url === '/portfolio/history') return { data: [] };
       if (url === '/portfolio/insights') return { data: { empty: true } };
+      if (url === '/portfolio/recommendations') {
+        return { data: { asOf: '', stale: false, gapSectors: [], picks: [] } };
+      }
       if (url === '/admin/users') return { data: [] };
       if (url === '/admin/reports') return { data: [] };
       if (url === '/discussions/threads') {
